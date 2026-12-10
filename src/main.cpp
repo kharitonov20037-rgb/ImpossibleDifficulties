@@ -5,7 +5,7 @@
 
 using namespace geode::prelude;
 
-// Твои ID уровней
+// Списки ID уровней
 const std::vector<int> PHYSICALLY_IMPOSSIBLE_IDS = {
     70943049,
     87813790,
@@ -17,7 +17,6 @@ const std::vector<int> THEORETICALLY_IMPOSSIBLE_IDS = {
     76497771
 };
 
-// Проверяет сначала твои списки ID, а потом ручные переключения
 int getCustomDifficulty(int levelID) {
     if (std::find(PHYSICALLY_IMPOSSIBLE_IDS.begin(), PHYSICALLY_IMPOSSIBLE_IDS.end(), levelID) != PHYSICALLY_IMPOSSIBLE_IDS.end()) {
         return 1; // Physically Impossible
@@ -25,11 +24,7 @@ int getCustomDifficulty(int levelID) {
     if (std::find(THEORETICALLY_IMPOSSIBLE_IDS.begin(), THEORETICALLY_IMPOSSIBLE_IDS.end(), levelID) != THEORETICALLY_IMPOSSIBLE_IDS.end()) {
         return 2; // Theoretically Impossible
     }
-    return Mod::get()->getSavedValue<int>(fmt::format("level_{}", levelID), 0);
-}
-
-void setCustomDifficulty(int levelID, int diffType) {
-    Mod::get()->setSavedValue<int>(fmt::format("level_{}", levelID), diffType);
+    return 0;
 }
 
 class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
@@ -41,55 +36,27 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
 
-        auto winSize = CCDirector::sharedDirector()->getWinSize();
-
-        // Создаём независимое меню для кнопки переключения сложности
-        auto menu = CCMenu::create();
-        menu->setPosition({0.f, 0.f});
-        this->addChild(menu, 10);
-
-        auto btnSprite = ButtonSprite::create("Imp", "goldFont.fnt", "GJ_button_04.png", 0.6f);
-        auto toggleBtn = CCMenuItemSpriteExtra::create(
-            btnSprite,
-            this,
-            menu_selector(ImpossibleLevelInfoLayer::onCycleDifficulty)
-        );
-        toggleBtn->setPosition({35.f, winSize.height / 2.f - 60.f});
-        menu->addChild(toggleBtn);
-
         this->updateCustomDifficultyUI();
         return true;
-    }
-
-    void onCycleDifficulty(CCObject*) {
-        if (!m_level) return;
-        int id = m_level->m_levelID;
-        int current = getCustomDifficulty(id);
-        int next = (current + 1) % 3;
-        setCustomDifficulty(id, next);
-        this->updateCustomDifficultyUI();
     }
 
     void updateCustomDifficultyUI() {
         if (!m_level || !m_difficultySprite) return;
 
         int diffType = getCustomDifficulty(m_level->m_levelID);
+        if (diffType == 0) return;
 
-        if (m_fields->customDiffSprite) {
-            m_fields->customDiffSprite->removeFromParent();
-            m_fields->customDiffSprite = nullptr;
-        }
-        if (m_fields->customDiffLabel) {
-            m_fields->customDiffLabel->removeFromParent();
-            m_fields->customDiffLabel = nullptr;
-        }
-
-        if (diffType == 0) {
-            m_difficultySprite->setVisible(true);
-            return;
-        }
-
+        // Прячем стандартную иконку сложности и стандартную подпись под ней
         m_difficultySprite->setVisible(false);
+        for (auto* child : CCArrayExt<CCNode*>(this->getChildren())) {
+            if (auto* lbl = typeinfo_cast<CCLabelBMFont*>(child)) {
+                if (std::abs(lbl->getPositionX() - m_difficultySprite->getPositionX()) < 5.f &&
+                    lbl->getPositionY() < m_difficultySprite->getPositionY() &&
+                    lbl->getPositionY() > m_difficultySprite->getPositionY() - 50.f) {
+                    lbl->setVisible(false);
+                }
+            }
+        }
 
         const char* spriteName = (diffType == 1)
             ? "physically_impossible.png"_spr
@@ -99,8 +66,8 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
             ? "Physically Impossible"
             : "Theoretically Impossible";
 
-        // Загружаем спрайт из атласа Geode
-        auto customSpr = CCSprite::createWithSpriteFrameName(spriteName);
+        // Загружаем картинку из resources/files
+        auto customSpr = CCSprite::create(spriteName);
         if (customSpr) {
             customSpr->setPosition(m_difficultySprite->getPosition());
             this->addChild(customSpr, m_difficultySprite->getZOrder());
