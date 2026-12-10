@@ -10,7 +10,7 @@
 	"developer": "A3980Gamer",
 	"description": "Adds Physically Impossible and Theoretically Impossible difficulty faces to levels.",
 	"resources": {
-		"sprites": [
+		"files": [
 			"resources/physically_impossible.png",
 			"resources/theoretically_impossible.png"
 		]
