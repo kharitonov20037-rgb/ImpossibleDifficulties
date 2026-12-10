@@ -28,7 +28,6 @@ int getCustomDifficulty(int levelID) {
     return 0;
 }
 
-// Общая функция для создания и подгонки размера кастомного лица
 CCSprite* createScaledDifficultySprite(int diffType, float targetSize) {
     const char* spriteName = (diffType == 1)
         ? "physically_impossible.png"_spr
@@ -42,23 +41,43 @@ CCSprite* createScaledDifficultySprite(int diffType, float targetSize) {
     return spr;
 }
 
-// 1. Замена лица на странице самого уровня
+// 1. Замена лица на странице уровня (срабатывает поверх других модов)
 class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
 
-        if (!m_level || !m_difficultySprite) return true;
-
+        if (!m_level) return true;
         int diffType = getCustomDifficulty(m_level->m_levelID);
         if (diffType == 0) return true;
 
-        m_difficultySprite->setVisible(false);
+        // Запускаем после всех остальных модов на сложности
+        Loader::get()->queueInMainThread([this, diffType]() {
+            if (!m_difficultySprite) return;
 
-        // Стандартное лицо на странице уровня имеет размер ~36-40 точек
-        if (auto customSpr = createScaledDifficultySprite(diffType, 38.f)) {
-            customSpr->setPosition(m_difficultySprite->getPosition());
-            this->addChild(customSpr, m_difficultySprite->getZOrder());
-        }
+            // Прячем стандартное лицо и все дочерние элементы другого мода внутри него
+            m_difficultySprite->setVisible(false);
+            m_difficultySprite->setScale(0.f);
+
+            // Прячем текст сложности (CRUEL / CASUAL / Demon) под лицом
+            for (auto* child : CCArrayExt<CCNode*>(this->getChildren())) {
+                if (auto* lbl = typeinfo_cast<CCLabelBMFont*>(child)) {
+                    if (std::abs(lbl->getPositionX() - m_difficultySprite->getPositionX()) < 15.f &&
+                        lbl->getPositionY() < m_difficultySprite->getPositionY() &&
+                        lbl->getPositionY() > m_difficultySprite->getPositionY() - 55.f) {
+                        lbl->setVisible(false);
+                    }
+                }
+            }
+
+            // Увеличили размер до 52.f и приподняли на +4.f
+            if (auto customSpr = createScaledDifficultySprite(diffType, 52.f)) {
+                customSpr->setPosition({
+                    m_difficultySprite->getPositionX(),
+                    m_difficultySprite->getPositionY() + 4.f
+                });
+                this->addChild(customSpr, 50);
+            }
+        });
 
         return true;
     }
@@ -70,36 +89,53 @@ class $modify(ImpossibleLevelCell, LevelCell) {
         LevelCell::loadFromLevel(level);
 
         if (!level || !m_mainLayer) return;
-
         int diffType = getCustomDifficulty(level->m_levelID);
         if (diffType == 0) return;
 
-        // Ищем стандартный спрайт сложности внутри ячейки списка (обычно слева по X ~ 32)
-        GJDifficultySprite* foundDiff = nullptr;
-        for (auto* child : CCArrayExt<CCNode*>(m_mainLayer->getChildren())) {
-            if (auto* diffSpr = typeinfo_cast<GJDifficultySprite*>(child)) {
-                foundDiff = diffSpr;
-                break;
-            }
-            // В некоторых версиях GD иконка лежит внутри контейнера m_mainLayer -> child
-            if (child->getChildrenCount() > 0) {
-                for (auto* sub : CCArrayExt<CCNode*>(child->getChildren())) {
-                    if (auto* diffSpr = typeinfo_cast<GJDifficultySprite*>(sub)) {
-                        foundDiff = diffSpr;
-                        break;
+        Loader::get()->queueInMainThread([this, diffType]() {
+            if (!m_mainLayer) return;
+
+            GJDifficultySprite* foundDiff = nullptr;
+            for (auto* child : CCArrayExt<CCNode*>(m_mainLayer->getChildren())) {
+                if (auto* diffSpr = typeinfo_cast<GJDifficultySprite*>(child)) {
+                    foundDiff = diffSpr;
+                    break;
+                }
+                if (child->getChildrenCount() > 0) {
+                    for (auto* sub : CCArrayExt<CCNode*>(child->getChildren())) {
+                        if (auto* diffSpr = typeinfo_cast<GJDifficultySprite*>(sub)) {
+                            foundDiff = diffSpr;
+                            break;
+                        }
                     }
                 }
+                if (foundDiff) break;
             }
-            if (foundDiff) break;
-        }
 
-        if (foundDiff) {
-            foundDiff->setVisible(false);
-            // В списке поиска иконка чуть меньше (~30 точек)
-            if (auto customSpr = createScaledDifficultySprite(diffType, 30.f)) {
-                customSpr->setPosition(foundDiff->getPosition());
-                foundDiff->getParent()->addChild(customSpr, foundDiff->getZOrder());
+            if (foundDiff) {
+                CCNode* parent = foundDiff->getParent();
+                CCPoint pos = foundDiff->getPosition();
+
+                // Полностью скрываем старое лицо и подпись под ним
+                foundDiff->setVisible(false);
+                foundDiff->setScale(0.f);
+
+                for (auto* sibling : CCArrayExt<CCNode*>(parent->getChildren())) {
+                    if (auto* lbl = typeinfo_cast<CCLabelBMFont*>(sibling)) {
+                        if (std::abs(lbl->getPositionX() - pos.x) < 15.f &&
+                            lbl->getPositionY() < pos.y &&
+                            lbl->getPositionY() > pos.y - 45.f) {
+                            lbl->setVisible(false);
+                        }
+                    }
+                }
+
+                // Увеличили размер в списке до 42.f и приподняли на +3.f
+                if (auto customSpr = createScaledDifficultySprite(diffType, 42.f)) {
+                    customSpr->setPosition({pos.x, pos.y + 3.f});
+                    parent->addChild(customSpr, 50);
+                }
             }
-        }
+        });
     }
 };
