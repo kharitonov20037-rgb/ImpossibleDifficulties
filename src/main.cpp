@@ -36,12 +36,12 @@ CCSprite* createScaledDifficultySprite(int diffType, bool isInfoLayer) {
         ? "physically_impossible.png"_spr
         : "theoretically_impossible.png"_spr;
 
-    // Увеличенные размеры для обоих лиц
+    // На странице уровня (isInfoLayer = true) сделали поменьше, чтобы влезла подпись и не задело монетки
     float targetSize = 0.f;
     if (diffType == 1) {
-        targetSize = isInfoLayer ? 39.f : 28.f;
+        targetSize = isInfoLayer ? 31.f : 28.f;
     } else {
-        targetSize = isInfoLayer ? 53.f : 37.f;
+        targetSize = isInfoLayer ? 42.f : 37.f;
     }
 
     auto spr = CCSprite::create(spriteName);
@@ -64,7 +64,7 @@ void hideMoreDifficultiesNodes(CCNode* container) {
     }
 }
 
-// 1. Страница самого уровня (LevelInfoLayer)
+// 1. Страница самого уровня с кнопками комментариев (LevelInfoLayer)
 class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
@@ -88,10 +88,26 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
         m_difficultySprite->setScale(0.f);
         hideMoreDifficultiesNodes(this);
 
+        // Ставим уменьшенное лицо чуть выше (+11.f), чтобы освободить место под надпись
         if (auto customSpr = createScaledDifficultySprite(diffType, true)) {
             customSpr->setID("custom-impossible-face");
-            customSpr->setPosition({pos.x, pos.y + 7.f});
+            customSpr->setPosition({pos.x, pos.y + 11.f});
             this->addChild(customSpr, 50);
+        }
+
+        // Добавляем подпись сложности (как HARD на первом скриншоте), но аккуратно над монетками
+        const char* infoText = (diffType == 1)
+            ? "Physically\nImpossible"
+            : "Theoretically\nImpossible";
+
+        auto label = CCLabelBMFont::create(infoText, "bigFont.fnt");
+        if (label) {
+            label->setID("custom-impossible-info-label");
+            label->setAlignment(kCCTextAlignmentCenter);
+            label->setScale(0.22f);
+            label->setColor(diffType == 1 ? ccColor3B{255, 85, 85} : ccColor3B{200, 90, 255});
+            label->setPosition({pos.x, pos.y - 12.f});
+            this->addChild(label, 51);
         }
     }
 };
