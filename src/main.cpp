@@ -11,7 +11,9 @@ const std::vector<int> PHYSICALLY_IMPOSSIBLE_IDS = {
     70943049,
     87813790,
     95987804,
-    82909033 // Nessus
+    82909033, // Nessus
+    34057654, // Silent Circles
+    10474067
 };
 
 const std::vector<int> THEORETICALLY_IMPOSSIBLE_IDS = {
@@ -42,7 +44,26 @@ CCSprite* createScaledDifficultySprite(int diffType, float targetSize) {
     return spr;
 }
 
-// 1. Замена лица на странице самого уровня (без лишнего текста)
+// Рекурсивно прячет все текстовые надписи (CRUEL, CASUAL, Demon и т.д.) в левой зоне сложности
+void hideDifficultyLabelsRecursive(CCNode* root, float diffX, float diffY) {
+    if (!root) return;
+    for (auto* child : CCArrayExt<CCNode*>(root->getChildren())) {
+        if (child->getID() == "custom-impossible-label") continue;
+
+        if (auto* lbl = typeinfo_cast<CCLabelBMFont*>(child)) {
+            CCPoint worldPos = root->convertToWorldSpace(lbl->getPosition());
+            if (std::abs(worldPos.x - diffX) < 35.f && std::abs(worldPos.y - diffY) < 45.f) {
+                lbl->setVisible(false);
+                lbl->setScale(0.f);
+            }
+        }
+        if (child->getChildrenCount() > 0) {
+            hideDifficultyLabelsRecursive(child, diffX, diffY);
+        }
+    }
+}
+
+// 1. Страница самого уровня (LevelInfoLayer)
 class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
@@ -54,20 +75,13 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
         Loader::get()->queueInMainThread([this, diffType]() {
             if (!m_difficultySprite) return;
 
+            CCPoint worldDiffPos = this->convertToWorldSpace(m_difficultySprite->getPosition());
+            hideDifficultyLabelsRecursive(this, worldDiffPos.x, worldDiffPos.y);
+
             m_difficultySprite->setVisible(false);
             m_difficultySprite->setScale(0.f);
 
-            for (auto* child : CCArrayExt<CCNode*>(this->getChildren())) {
-                if (auto* lbl = typeinfo_cast<CCLabelBMFont*>(child)) {
-                    if (std::abs(lbl->getPositionX() - m_difficultySprite->getPositionX()) < 15.f &&
-                        lbl->getPositionY() < m_difficultySprite->getPositionY() &&
-                        lbl->getPositionY() > m_difficultySprite->getPositionY() - 55.f) {
-                        lbl->setVisible(false);
-                    }
-                }
-            }
-
-            if (auto customSpr = createScaledDifficultySprite(diffType, 52.f)) {
+            if (auto customSpr = createScaledDifficultySprite(diffType, 48.f)) {
                 customSpr->setPosition({
                     m_difficultySprite->getPositionX(),
                     m_difficultySprite->getPositionY() + 4.f
@@ -80,7 +94,7 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     }
 };
 
-// 2. Замена лица и добавление аккуратной подписи в поиске (LevelCell)
+// 2. Список уровней в поиске (LevelCell)
 class $modify(ImpossibleLevelCell, LevelCell) {
     void loadFromLevel(GJGameLevel* level) {
         LevelCell::loadFromLevel(level);
@@ -112,39 +126,30 @@ class $modify(ImpossibleLevelCell, LevelCell) {
             if (foundDiff) {
                 CCNode* parent = foundDiff->getParent();
                 CCPoint pos = foundDiff->getPosition();
+                CCPoint worldDiffPos = parent->convertToWorldSpace(pos);
 
-                // Скрываем стандартное лицо
+                // Прячем стандартное лицо и ВСЕ чужие надписи (CRUEL / CASUAL / Demon)
                 foundDiff->setVisible(false);
                 foundDiff->setScale(0.f);
+                hideDifficultyLabelsRecursive(m_mainLayer, worldDiffPos.x, worldDiffPos.y);
 
-                // Скрываем чужую надпись сложности (CASUAL / CRUEL / Demon и т.д.)
-                for (auto* sibling : CCArrayExt<CCNode*>(parent->getChildren())) {
-                    if (auto* lbl = typeinfo_cast<CCLabelBMFont*>(sibling)) {
-                        if (std::abs(lbl->getPositionX() - pos.x) < 20.f &&
-                            lbl->getPositionY() < pos.y &&
-                            lbl->getPositionY() > pos.y - 45.f) {
-                            lbl->setVisible(false);
-                        }
-                    }
-                }
-
-                // Ставим твоё лицо чуть выше (+6.f), чтобы освободить место снизу для текста
-                if (auto customSpr = createScaledDifficultySprite(diffType, 38.f)) {
-                    customSpr->setPosition({pos.x, pos.y + 6.f});
+                // Оптимальный размер 34.f, чтобы не налезало на текст и монетки
+                if (auto customSpr = createScaledDifficultySprite(diffType, 34.f)) {
+                    customSpr->setPosition({pos.x, pos.y + 7.f});
                     parent->addChild(customSpr, 50);
                 }
 
-                // Добавляем подпись в две строки, чтобы гарантированно влезала по ширине
                 const char* cellText = (diffType == 1)
                     ? "Physically\nImpossible"
                     : "Theoretically\nImpossible";
 
                 auto label = CCLabelBMFont::create(cellText, "bigFont.fnt");
                 if (label) {
+                    label->setID("custom-impossible-label");
                     label->setAlignment(kCCTextAlignmentCenter);
-                    label->setScale(0.20f);
+                    label->setScale(0.19f);
                     label->setColor(diffType == 1 ? ccColor3B{255, 85, 85} : ccColor3B{200, 90, 255});
-                    label->setPosition({pos.x, pos.y - 17.f});
+                    label->setPosition({pos.x, pos.y - 16.f});
                     parent->addChild(label, 51);
                 }
             }
