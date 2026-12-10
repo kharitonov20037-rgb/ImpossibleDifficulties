@@ -36,11 +36,12 @@ CCSprite* createScaledDifficultySprite(int diffType, bool isInfoLayer) {
         ? "physically_impossible.png"_spr
         : "theoretically_impossible.png"_spr;
 
+    // Увеличенные размеры для обоих лиц
     float targetSize = 0.f;
     if (diffType == 1) {
-        targetSize = isInfoLayer ? 34.f : 24.f;
+        targetSize = isInfoLayer ? 39.f : 28.f;
     } else {
-        targetSize = isInfoLayer ? 48.f : 33.f;
+        targetSize = isInfoLayer ? 53.f : 37.f;
     }
 
     auto spr = CCSprite::create(spriteName);
@@ -51,7 +52,7 @@ CCSprite* createScaledDifficultySprite(int diffType, bool isInfoLayer) {
     return spr;
 }
 
-// Прячем ТОЛЬКО ноды мода More Difficulties, не трогая монетки!
+// Прячем ТОЛЬКО ноды мода More Difficulties, не трогая монетки
 void hideMoreDifficultiesNodes(CCNode* container) {
     if (!container) return;
     for (auto* child : CCArrayExt<CCNode*>(container->getChildren())) {
