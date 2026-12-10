@@ -4,6 +4,7 @@
 #include <Geode/modify/LevelSearchLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
 #include <Geode/utils/base64.hpp>
 #include <vector>
 #include <algorithm>
@@ -11,7 +12,6 @@
 
 using namespace geode::prelude;
 
-// Глобальные списки ID
 static std::set<int> g_physicallyIDs = {70943049, 87813790, 95987804, 82909033, 34057654, 10474067};
 static std::set<int> g_theoreticallyIDs = {12169905, 76497771};
 static bool g_fetchedFromGithub = false;
@@ -58,12 +58,9 @@ std::string getTargetRepo() {
     return repo;
 }
 
-// Скачивание актуального списка с GitHub (Geode v6 async/spawn API)
 void fetchLevelsFromGithub() {
-    std::string repo = getTargetRepo();
-    std::string url = fmt::format("https://githubusercontent.com{}/main/levels.json", repo);
-
-    web::WebRequest().get(url).spawn([](web::WebResponse res) {
+    std::string url = fmt::format("https://githubusercontent.com{}/main/levels.json", getTargetRepo());
+    async::spawn(web::WebRequest().get(url), [](web::WebResponse res) {
         if (res.ok()) {
             auto text = res.string().unwrapOr("");
             if (!text.empty()) {
@@ -74,7 +71,6 @@ void fetchLevelsFromGithub() {
     });
 }
 
-// Отправка обновлённого списка на GitHub (работает только при наличии твоего токена)
 void pushLevelsToGithub(std::function<void(bool)> callback) {
     std::string repo = getTargetRepo();
     std::string token = Mod::get()->getSettingValue<std::string>("github-token");
@@ -85,50 +81,49 @@ void pushLevelsToGithub(std::function<void(bool)> callback) {
 
     std::string apiUrl = fmt::format("https://github.com{}/contents/levels.json", repo);
 
-    // 1. Получаем текущий SHA файла levels.json на GitHub
-    web::WebRequest()
+    auto getReq = web::WebRequest()
         .header("Authorization", fmt::format("Bearer {}", token))
         .header("User-Agent", "Geode-ImpossibleDifficulties")
-        .get(apiUrl)
-        .spawn([apiUrl, token, callback](web::WebResponse res) {
-            if (!res.ok()) {
-                if (callback) callback(false);
-                return;
-            }
-            auto parsed = res.json();
-            if (!parsed.isOk() || !parsed.unwrap().contains("sha")) {
-                if (callback) callback(false);
-                return;
-            }
-            std::string sha = parsed.unwrap()["sha"].asString().unwrapOr("");
+        .get(apiUrl);
 
-            matjson::Value root = matjson::Value::object();
-            std::vector<matjson::Value> physArr, theoArr;
-            for (int id : g_physicallyIDs) physArr.push_back(id);
-            for (int id : g_theoreticallyIDs) theoArr.push_back(id);
-            root["physically"] = physArr;
-            root["theoretically"] = theoArr;
+    async::spawn(std::move(getReq), [apiUrl, token, callback](web::WebResponse res) {
+        if (!res.ok()) {
+            if (callback) callback(false);
+            return;
+        }
+        auto parsed = res.json();
+        if (!parsed.isOk() || !parsed.unwrap().contains("sha")) {
+            if (callback) callback(false);
+            return;
+        }
+        std::string sha = parsed.unwrap()["sha"].asString().unwrapOr("");
 
-            std::string newJson = root.dump(2);
-            std::string encodedContent = base64::encode(newJson);
+        matjson::Value root = matjson::Value::object();
+        std::vector<matjson::Value> physArr, theoArr;
+        for (int id : g_physicallyIDs) physArr.push_back(id);
+        for (int id : g_theoreticallyIDs) theoArr.push_back(id);
+        root["physically"] = physArr;
+        root["theoretically"] = theoArr;
 
-            matjson::Value body = matjson::Value::object();
-            body["message"] = "Update impossible levels list from GD";
-            body["content"] = encodedContent;
-            body["sha"] = sha;
+        std::string newJson = root.dump(2);
+        std::string encodedContent = base64::encode(newJson);
 
-            // 2. Отправляем PUT запрос на перезапись файла
-            web::WebRequest()
-                .header("Authorization", fmt::format("Bearer {}", token))
-                .header("User-Agent", "Geode-ImpossibleDifficulties")
-                .bodyJSON(body)
-                .put(apiUrl)
-                .spawn([callback](web::WebResponse putRes) {
-                    if (callback) callback(putRes.ok());
-                });
+        matjson::Value body = matjson::Value::object();
+        body["message"] = "Update impossible levels list from GD";
+        body["content"] = encodedContent;
+        body["sha"] = sha;
+
+        auto putReq = web::WebRequest()
+            .header("Authorization", fmt::format("Bearer {}", token))
+            .header("User-Agent", "Geode-ImpossibleDifficulties")
+            .bodyJSON(body)
+            .put(apiUrl);
+
+        async::spawn(std::move(putReq), [callback](web::WebResponse putRes) {
+            if (callback) callback(putRes.ok());
         });
+    });
 }
-
 CCSprite* createScaledDifficultySprite(int diffType, bool isInfoLayer) {
     const char* spriteName = (diffType == 1)
         ? "physically_impossible.png"_spr
@@ -160,7 +155,6 @@ void hideMoreDifficultiesNodes(CCNode* container) {
     }
 }
 
-// Загрузка списков при входе в главное меню
 class $modify(ImpossibleMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
@@ -174,7 +168,6 @@ class $modify(ImpossibleMenuLayer, MenuLayer) {
     }
 };
 
-// Страница уровня: отображение сложности + секретная кнопка оценки только для тебя
 class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     struct Fields {
         CCSprite* customSpr = nullptr;
@@ -264,124 +257,141 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
             customSpr->setID("custom-impossible-face");
             customSpr->setPosition({pos.x, pos.y + 11.f});
             this->addChild(customSpr, 50);
-m_fields->customSpr = customSpr;
-}
-const char* infoText = (diffType == 1)
-? "Physically\nImpossible"
-: "Theoretically\nImpossible";
-auto label = CCLabelBMFont::create(infoText, "bigFont.fnt");
-if (label) {
-label->setID("custom-impossible-info-label");
-label->setAlignment(kCCTextAlignmentCenter);
-label->setScale(0.22f);
-label->setColor(diffType == 1 ? ccColor3B{255, 85, 85} : ccColor3B{200, 90, 255});
-label->setPosition({pos.x, pos.y - 12.f});
-this->addChild(label, 51);
-m_fields->customLabel = label;
-}
-}
+            m_fields->customSpr = customSpr;
+        }
+
+        const char* infoText = (diffType == 1)
+            ? "Physically\nImpossible"
+            : "Theoretically\nImpossible";
+
+        auto label = CCLabelBMFont::create(infoText, "bigFont.fnt");
+        if (label) {
+            label->setID("custom-impossible-info-label");
+            label->setAlignment(kCCTextAlignmentCenter);
+            label->setScale(0.22f);
+            label->setColor(diffType == 1 ? ccColor3B{255, 85, 85} : ccColor3B{200, 90, 255});
+            label->setPosition({pos.x, pos.y - 12.f});
+            this->addChild(label, 51);
+            m_fields->customLabel = label;
+        }
+    }
 };
-// Список уровней в поиске (LevelCell)
+
 class $modify(ImpossibleLevelCell, LevelCell) {
-void loadFromLevel(GJGameLevel* level) {
-LevelCell::loadFromLevel(level);
-if (!level || !m_mainLayer) return;
-if (getCustomDifficulty(level->m_levelID) == 0) return;
-this->scheduleOnce(schedule_selector(ImpossibleLevelCell::applyCustomCellDiff), 0.02f);
-}
-void applyCustomCellDiff(float) {
-if (!m_level || !m_mainLayer) return;
-int diffType = getCustomDifficulty(m_level->m_levelID);
-if (diffType == 0) return;
-GJDifficultySprite* foundDiff = nullptr;
-for (auto* child : CCArrayExt<CCNode*>(m_mainLayer->getChildren())) {
-if (auto* diffSpr = typeinfo_cast<GJDifficultySprite*>(child)) {
-foundDiff = diffSpr;
-break;
-}
-if (child->getChildrenCount() > 0) {
-for (auto* sub : CCArrayExt<CCNode*>(child->getChildren())) {
-if (auto* diffSpr = typeinfo_cast<GJDifficultySprite*>(sub)) {
-foundDiff = diffSpr;
-break;
-}
-}
-}
-if (foundDiff) break;
-}
-if (foundDiff) {
-CCNode* parent = foundDiff->getParent();
-CCPoint pos = foundDiff->getPosition();
-foundDiff->setVisible(false);
-foundDiff->setScale(0.f);
-hideMoreDifficultiesNodes(parent);
-hideMoreDifficultiesNodes(m_mainLayer);
-if (auto customSpr = createScaledDifficultySprite(diffType, false)) {
-customSpr->setID("custom-impossible-face");
-customSpr->setPosition({pos.x, pos.y + 7.f});
-parent->addChild(customSpr, 50);
-}
-const char* cellText = (diffType == 1)
-? "Physically\nImpossible"
-: "Theoretically\nImpossible";
-auto label = CCLabelBMFont::create(cellText, "bigFont.fnt");
-if (label) {
-label->setID("custom-impossible-label");
-label->setAlignment(kCCTextAlignmentCenter);
-label->setScale(0.18f);
-label->setColor(diffType == 1 ? ccColor3B{255, 85, 85} : ccColor3B{200, 90, 255});
-label->setPosition({pos.x, pos.y - 14.f});
-parent->addChild(label, 51);
-}
-}
-}
+    void loadFromLevel(GJGameLevel* level) {
+        LevelCell::loadFromLevel(level);
+        if (!level || !m_mainLayer) return;
+        if (getCustomDifficulty(level->m_levelID) == 0) return;
+
+        this->scheduleOnce(schedule_selector(ImpossibleLevelCell::applyCustomCellDiff), 0.02f);
+    }
+
+    void applyCustomCellDiff(float) {
+        if (!m_level || !m_mainLayer) return;
+        int diffType = getCustomDifficulty(m_level->m_levelID);
+        if (diffType == 0) return;
+
+        GJDifficultySprite* foundDiff = nullptr;
+        for (auto* child : CCArrayExt<CCNode*>(m_mainLayer->getChildren())) {
+            if (auto* diffSpr = typeinfo_cast<GJDifficultySprite*>(child)) {
+                foundDiff = diffSpr;
+                break;
+            }
+            if (child->getChildrenCount() > 0) {
+                for (auto* sub : CCArrayExt<CCNode*>(child->getChildren())) {
+                    if (auto* diffSpr = typeinfo_cast<GJDifficultySprite*>(sub)) {
+                        foundDiff = diffSpr;
+                        break;
+                    }
+                }
+            }
+            if (foundDiff) break;
+        }
+
+        if (foundDiff) {
+            CCNode* parent = foundDiff->getParent();
+            CCPoint pos = foundDiff->getPosition();
+
+            foundDiff->setVisible(false);
+            foundDiff->setScale(0.f);
+            hideMoreDifficultiesNodes(parent);
+            hideMoreDifficultiesNodes(m_mainLayer);
+
+            if (auto customSpr = createScaledDifficultySprite(diffType, false)) {
+                customSpr->setID("custom-impossible-face");
+                customSpr->setPosition({pos.x, pos.y + 7.f});
+                parent->addChild(customSpr, 50);
+            }
+
+            const char* cellText = (diffType == 1)
+                ? "Physically\nImpossible"
+                : "Theoretically\nImpossible";
+
+            auto label = CCLabelBMFont::create(cellText, "bigFont.fnt");
+            if (label) {
+                label->setID("custom-impossible-label");
+                label->setAlignment(kCCTextAlignmentCenter);
+                label->setScale(0.18f);
+                label->setColor(diffType == 1 ? ccColor3B{255, 85, 85} : ccColor3B{200, 90, 255});
+                label->setPosition({pos.x, pos.y - 14.f});
+                parent->addChild(label, 51);
+            }
+        }
+    }
 };
-// Вкладка Search: две кнопки для поиска Physically и Theoretically Impossible уровней
+
 class $modify(ImpossibleSearchLayer, LevelSearchLayer) {
-bool init(int type) {
-if (!LevelSearchLayer::init(type)) return false;
-auto winSize = CCDirector::sharedDirector()->getWinSize();
-auto searchMenu = CCMenu::create();
-searchMenu->setPosition({0.f, 0.f});
-this->addChild(searchMenu, 50);
-auto physSpr = createScaledDifficultySprite(1, false);
-if (!physSpr) physSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
-auto physBtn = CCMenuItemSpriteExtra::create(
-physSpr,
-this,
-menu_selector(ImpossibleSearchLayer::onSearchPhysically)
-);
-physBtn->setPosition({35.f, winSize.height - 65.f});
-searchMenu->addChild(physBtn);
-auto theoSpr = createScaledDifficultySprite(2, false);
-if (!theoSpr) theoSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
-auto theoBtn = CCMenuItemSpriteExtra::create(
-theoSpr,
-this,
-menu_selector(ImpossibleSearchLayer::onSearchTheoretically)
-);
-theoBtn->setPosition({35.f, winSize.height - 105.f});
-searchMenu->addChild(theoBtn);
-return true;
-}
-void openCustomListSearch(const std::set& idSet) {
-if (idSet.empty()) {
-FLAlertLayer::create("Пусто", "В этом списке пока нет уровней.", "OK")->show();
-return;
-}
-std::string idListStr;
-for (int id : idSet) {
-if (!idListStr.empty()) idListStr += ",";
-idListStr += std::to_string(id);
-}
-auto searchObj = GJSearchObject::create(SearchType::Type26, idListStr);
-auto browser = LevelBrowserLayer::scene(searchObj);
-CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, browser));
-}
-void onSearchPhysically(CCObject*) {
-openCustomListSearch(g_physicallyIDs);
-}
-void onSearchTheoretically(CCObject*) {
-openCustomListSearch(g_theoreticallyIDs);
-}
+    bool init(int type) {
+        if (!LevelSearchLayer::init(type)) return false;
+
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+        auto searchMenu = CCMenu::create();
+        searchMenu->setPosition({0.f, 0.f});
+        this->addChild(searchMenu, 50);
+
+        auto physSpr = createScaledDifficultySprite(1, false);
+        if (!physSpr) physSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
+        auto physBtn = CCMenuItemSpriteExtra::create(
+            physSpr,
+            this,
+            menu_selector(ImpossibleSearchLayer::onSearchPhysically)
+        );
+        physBtn->setPosition({35.f, winSize.height - 65.f});
+        searchMenu->addChild(physBtn);
+
+        auto theoSpr = createScaledDifficultySprite(2, false);
+        if (!theoSpr) theoSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
+        auto theoBtn = CCMenuItemSpriteExtra::create(
+            theoSpr,
+            this,
+            menu_selector(ImpossibleSearchLayer::onSearchTheoretically)
+        );
+        theoBtn->setPosition({35.f, winSize.height - 105.f});
+        searchMenu->addChild(theoBtn);
+
+        return true;
+    }
+
+    void openCustomListSearch(const std::set<int>& idSet) {
+        if (idSet.empty()) {
+            FLAlertLayer::create("Пусто", "В этом списке пока нет уровней.", "OK")->show();
+            return;
+        }
+        std::string idListStr;
+        for (int id : idSet) {
+            if (!idListStr.empty()) idListStr += ",";
+            idListStr += std::to_string(id);
+        }
+        auto searchObj = GJSearchObject::create(SearchType::Type26, idListStr);
+        auto browser = LevelBrowserLayer::scene(searchObj);
+        CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, browser));
+    }
+
+    void onSearchPhysically(CCObject*) {
+        openCustomListSearch(g_physicallyIDs);
+
+    void onSearchTheoretically(CCObject*) {
+        openCustomListSearch(g_theoreticallyIDs);
+    }
 };
+
