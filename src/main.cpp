@@ -57,7 +57,6 @@ std::string getTargetRepo() {
     }
     return repo;
 }
-
 void fetchLevelsFromGithub() {
     std::string url = fmt::format("https://githubusercontent.com{}/main/levels.json", getTargetRepo());
     async::spawn(web::WebRequest().get(url), [](web::WebResponse res) {
@@ -155,6 +154,102 @@ void hideMoreDifficultiesNodes(CCNode* container) {
         }
     }
 }
+class ImpossibleRatePopup : public geode::Popup<> {
+protected:
+    int m_levelID = 0;
+    std::function<void()> m_onRatedCallback;
+
+    bool setup() override {
+        this->setTitle("Rate Impossible Level");
+
+        auto menu = CCMenu::create();
+        menu->setPosition({m_size.width / 2.f, m_size.height / 2.f - 10.f});
+        m_mainLayer->addChild(menu);
+
+        auto physSpr = createScaledDifficultySprite(1, true);
+        if (!physSpr) physSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
+        auto physBtn = CCMenuItemSpriteExtra::create(physSpr, this, menu_selector(ImpossibleRatePopup::onSelectPhys));
+        physBtn->setPosition({-85.f, 15.f});
+        menu->addChild(physBtn);
+
+        auto physLbl = CCLabelBMFont::create("Physically\nImpossible", "bigFont.fnt");
+        physLbl->setAlignment(kCCTextAlignmentCenter);
+        physLbl->setScale(0.24f);
+        physLbl->setColor({255, 85, 85});
+        physLbl->setPosition({-85.f, -20.f});
+        menu->addChild(physLbl);
+
+        auto theoSpr = createScaledDifficultySprite(2, true);
+        if (!theoSpr) theoSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
+        auto theoBtn = CCMenuItemSpriteExtra::create(theoSpr, this, menu_selector(ImpossibleRatePopup::onSelectTheo));
+        theoBtn->setPosition({0.f, 15.f});
+        menu->addChild(theoBtn);
+
+        auto theoLbl = CCLabelBMFont::create("Theoretically\nImpossible", "bigFont.fnt");
+        theoLbl->setAlignment(kCCTextAlignmentCenter);
+        theoLbl->setScale(0.24f);
+        theoLbl->setColor({200, 90, 255});
+        theoLbl->setPosition({0.f, -20.f});
+        menu->addChild(theoLbl);
+
+        auto unrateSpr = CCSprite::createWithSpriteFrameName("GJ_deleteIcon_001.png");
+        auto unrateBtn = CCMenuItemSpriteExtra::create(unrateSpr, this, menu_selector(ImpossibleRatePopup::onSelectNone));
+        unrateBtn->setPosition({85.f, 15.f});
+        menu->addChild(unrateBtn);
+
+        auto noneLbl = CCLabelBMFont::create("Remove\nRate", "bigFont.fnt");
+        noneLbl->setAlignment(kCCTextAlignmentCenter);
+        noneLbl->setScale(0.24f);
+        noneLbl->setPosition({85.f, -20.f});
+        menu->addChild(noneLbl);
+
+        return true;
+    }
+
+    void applySelection(int choice) {
+        g_physicallyIDs.erase(m_levelID);
+        g_theoreticallyIDs.erase(m_levelID);
+        if (choice == 1) g_physicallyIDs.insert(m_levelID);
+        if (choice == 2) g_theoreticallyIDs.insert(m_levelID);
+
+        saveListsToLocalCache();
+        if (m_onRatedCallback) m_onRatedCallback();
+
+        std::string token = Mod::get()->getSettingValue<std::string>("github-token");
+        if (token.empty()) {
+            FLAlertLayer::create("Локально сохранено", "Чтобы оценка сохранилась на GitHub и её увидели ВСЕ игроки, вставь свой GitHub Token в настройки мода в Geode.", "OK")->show();
+        } else {
+            std::string statusName = (choice == 1) ? "Physically Impossible" : (choice == 2 ? "Theoretically Impossible" : "Оценка снята");
+            Notification::create(fmt::format("Отправляю на GitHub: {}...", statusName), NotificationIcon::Loading)->show();
+            pushLevelsToGithub([statusName](bool success) {
+                if (success) {
+                    Notification::create(fmt::format("Готово! Теперь для всех: {}", statusName), NotificationIcon::Success)->show();
+                } else {
+                    Notification::create("Ошибка GitHub! Проверь Token в настройках мода.", NotificationIcon::Error)->show();
+                }
+            });
+        }
+        this->onClose(nullptr);
+    }
+
+    void onSelectPhys(CCObject*) { applySelection(1); }
+    void onSelectTheo(CCObject*) { applySelection(2); }
+    void onSelectNone(CCObject*) { applySelection(0); }
+
+public:
+    static ImpossibleRatePopup* create(int levelID, std::function<void()> cb) {
+        auto ret = new ImpossibleRatePopup();
+        ret->m_levelID = levelID;
+        ret->m_onRatedCallback = std::move(cb);
+        if (ret->initAnchored(270.f, 150.f)) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
 class $modify(ImpossibleMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
@@ -167,7 +262,6 @@ class $modify(ImpossibleMenuLayer, MenuLayer) {
         return true;
     }
 };
-
 class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     struct Fields {
         CCSprite* customSpr = nullptr;
@@ -179,7 +273,6 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
 
         std::string token = Mod::get()->getSettingValue<std::string>("github-token");
         std::string userName = GJAccountManager::sharedState()->m_username;
-        // Кнопка Rate Imp видна только тебе (по нику A3980Gamer или при введённом токене)
         if (!token.empty() || userName == "A3980Gamer") {
             auto winSize = CCDirector::sharedDirector()->getWinSize();
             auto adminMenu = CCMenu::create();
@@ -207,34 +300,11 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
             FLAlertLayer::create("Ошибка", "Этот уровень ещё не выложен на серверы GD (ID = 0).", "OK")->show();
             return;
         }
-
-        int current = getCustomDifficulty(id);
-        int next = (current + 1) % 3;
-
-        g_physicallyIDs.erase(id);
-        g_theoreticallyIDs.erase(id);
-        if (next == 1) g_physicallyIDs.insert(id);
-        if (next == 2) g_theoreticallyIDs.insert(id);
-
-        saveListsToLocalCache();
-        this->applyCustomInfoDiff(0.f);
-
-        std::string token = Mod::get()->getSettingValue<std::string>("github-token");
-        if (token.empty()) {
-            FLAlertLayer::create("Внимание", "Сложность поменялась у тебя локально! Чтобы она обновилась у ВСЕХ, вставь свой GitHub Token в настройки мода (шестерёнка в Geode).", "OK")->show();
-            return;
+        if (auto popup = ImpossibleRatePopup::create(id, [this]() {
+            this->applyCustomInfoDiff(0.f);
+        })) {
+            popup->show();
         }
-
-        std::string statusName = (next == 1) ? "Physically Impossible" : (next == 2 ? "Theoretically Impossible" : "Обычная сложность");
-        Notification::create(fmt::format("Сохраняю на GitHub: {}...", statusName), NotificationIcon::Loading)->show();
-
-        pushLevelsToGithub([statusName](bool success) {
-            if (success) {
-                Notification::create(fmt::format("Готово! Теперь для всех: {}", statusName), NotificationIcon::Success)->show();
-            } else {
-                Notification::create("Ошибка GitHub! Проверь Token и Repo в настройках мода.", NotificationIcon::Error)->show();
-            }
-        });
     }
 
     void applyCustomInfoDiff(float) {
@@ -390,9 +460,7 @@ class $modify(ImpossibleSearchLayer, LevelSearchLayer) {
             if (!idListStr.empty()) idListStr += ",";
             idListStr += std::to_string(id);
         }
-        // Правильный способ открыть список уровней по их ID в GD 2.2091
-        auto searchObj = GJSearchObject::create(SearchType::Type26);
-        searchObj->m_searchQuery = idListStr;
+        auto searchObj = GJSearchObject::create(SearchType::MapPackOnClick, idListStr);
         auto browser = LevelBrowserLayer::scene(searchObj);
         CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, browser));
     }
