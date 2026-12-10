@@ -10,7 +10,8 @@ using namespace geode::prelude;
 const std::vector<int> PHYSICALLY_IMPOSSIBLE_IDS = {
     70943049,
     87813790,
-    95987804
+    95987804,
+    82909033 // Nessus
 };
 
 const std::vector<int> THEORETICALLY_IMPOSSIBLE_IDS = {
@@ -41,7 +42,7 @@ CCSprite* createScaledDifficultySprite(int diffType, float targetSize) {
     return spr;
 }
 
-// 1. Замена лица на странице уровня (срабатывает поверх других модов)
+// 1. Замена лица на странице самого уровня (без лишнего текста)
 class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
@@ -50,15 +51,12 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
         int diffType = getCustomDifficulty(m_level->m_levelID);
         if (diffType == 0) return true;
 
-        // Запускаем после всех остальных модов на сложности
         Loader::get()->queueInMainThread([this, diffType]() {
             if (!m_difficultySprite) return;
 
-            // Прячем стандартное лицо и все дочерние элементы другого мода внутри него
             m_difficultySprite->setVisible(false);
             m_difficultySprite->setScale(0.f);
 
-            // Прячем текст сложности (CRUEL / CASUAL / Demon) под лицом
             for (auto* child : CCArrayExt<CCNode*>(this->getChildren())) {
                 if (auto* lbl = typeinfo_cast<CCLabelBMFont*>(child)) {
                     if (std::abs(lbl->getPositionX() - m_difficultySprite->getPositionX()) < 15.f &&
@@ -69,7 +67,6 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
                 }
             }
 
-            // Увеличили размер до 52.f и приподняли на +4.f
             if (auto customSpr = createScaledDifficultySprite(diffType, 52.f)) {
                 customSpr->setPosition({
                     m_difficultySprite->getPositionX(),
@@ -83,7 +80,7 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     }
 };
 
-// 2. Замена лица в общем списке поиска уровней
+// 2. Замена лица и добавление аккуратной подписи в поиске (LevelCell)
 class $modify(ImpossibleLevelCell, LevelCell) {
     void loadFromLevel(GJGameLevel* level) {
         LevelCell::loadFromLevel(level);
@@ -116,13 +113,14 @@ class $modify(ImpossibleLevelCell, LevelCell) {
                 CCNode* parent = foundDiff->getParent();
                 CCPoint pos = foundDiff->getPosition();
 
-                // Полностью скрываем старое лицо и подпись под ним
+                // Скрываем стандартное лицо
                 foundDiff->setVisible(false);
                 foundDiff->setScale(0.f);
 
+                // Скрываем чужую надпись сложности (CASUAL / CRUEL / Demon и т.д.)
                 for (auto* sibling : CCArrayExt<CCNode*>(parent->getChildren())) {
                     if (auto* lbl = typeinfo_cast<CCLabelBMFont*>(sibling)) {
-                        if (std::abs(lbl->getPositionX() - pos.x) < 15.f &&
+                        if (std::abs(lbl->getPositionX() - pos.x) < 20.f &&
                             lbl->getPositionY() < pos.y &&
                             lbl->getPositionY() > pos.y - 45.f) {
                             lbl->setVisible(false);
@@ -130,10 +128,24 @@ class $modify(ImpossibleLevelCell, LevelCell) {
                     }
                 }
 
-                // Увеличили размер в списке до 42.f и приподняли на +3.f
-                if (auto customSpr = createScaledDifficultySprite(diffType, 42.f)) {
-                    customSpr->setPosition({pos.x, pos.y + 3.f});
+                // Ставим твоё лицо чуть выше (+6.f), чтобы освободить место снизу для текста
+                if (auto customSpr = createScaledDifficultySprite(diffType, 38.f)) {
+                    customSpr->setPosition({pos.x, pos.y + 6.f});
                     parent->addChild(customSpr, 50);
+                }
+
+                // Добавляем подпись в две строки, чтобы гарантированно влезала по ширине
+                const char* cellText = (diffType == 1)
+                    ? "Physically\nImpossible"
+                    : "Theoretically\nImpossible";
+
+                auto label = CCLabelBMFont::create(cellText, "bigFont.fnt");
+                if (label) {
+                    label->setAlignment(kCCTextAlignmentCenter);
+                    label->setScale(0.20f);
+                    label->setColor(diffType == 1 ? ccColor3B{255, 85, 85} : ccColor3B{200, 90, 255});
+                    label->setPosition({pos.x, pos.y - 17.f});
+                    parent->addChild(label, 51);
                 }
             }
         });
