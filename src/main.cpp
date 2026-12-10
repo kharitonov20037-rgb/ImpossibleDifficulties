@@ -124,6 +124,7 @@ void pushLevelsToGithub(std::function<void(bool)> callback) {
         });
     });
 }
+
 CCSprite* createScaledDifficultySprite(int diffType, bool isInfoLayer) {
     const char* spriteName = (diffType == 1)
         ? "physically_impossible.png"_spr
@@ -154,7 +155,6 @@ void hideMoreDifficultiesNodes(CCNode* container) {
         }
     }
 }
-
 class $modify(ImpossibleMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
@@ -178,7 +178,9 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
 
         std::string token = Mod::get()->getSettingValue<std::string>("github-token");
-        if (!token.empty()) {
+        std::string userName = GJAccountManager::sharedState()->m_username;
+        // Кнопка Rate Imp видна только тебе (по нику A3980Gamer или при введённом токене)
+        if (!token.empty() || userName == "A3980Gamer") {
             auto winSize = CCDirector::sharedDirector()->getWinSize();
             auto adminMenu = CCMenu::create();
             adminMenu->setPosition({0.f, 0.f});
@@ -190,7 +192,7 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
                 this,
                 menu_selector(ImpossibleLevelInfoLayer::onAdminRate)
             );
-            rateBtn->setPosition({45.f, winSize.height - 55.f});
+            rateBtn->setPosition({50.f, winSize.height - 55.f});
             adminMenu->addChild(rateBtn);
         }
 
@@ -216,6 +218,12 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
 
         saveListsToLocalCache();
         this->applyCustomInfoDiff(0.f);
+
+        std::string token = Mod::get()->getSettingValue<std::string>("github-token");
+        if (token.empty()) {
+            FLAlertLayer::create("Внимание", "Сложность поменялась у тебя локально! Чтобы она обновилась у ВСЕХ, вставь свой GitHub Token в настройки мода (шестерёнка в Geode).", "OK")->show();
+            return;
+        }
 
         std::string statusName = (next == 1) ? "Physically Impossible" : (next == 2 ? "Theoretically Impossible" : "Обычная сложность");
         Notification::create(fmt::format("Сохраняю на GitHub: {}...", statusName), NotificationIcon::Loading)->show();
@@ -382,7 +390,9 @@ class $modify(ImpossibleSearchLayer, LevelSearchLayer) {
             if (!idListStr.empty()) idListStr += ",";
             idListStr += std::to_string(id);
         }
-        auto searchObj = GJSearchObject::create(SearchType::Type26, idListStr);
+        // Правильный способ открыть список уровней по их ID в GD 2.2091
+        auto searchObj = GJSearchObject::create(SearchType::Type26);
+        searchObj->m_searchQuery = idListStr;
         auto browser = LevelBrowserLayer::scene(searchObj);
         CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, browser));
     }
