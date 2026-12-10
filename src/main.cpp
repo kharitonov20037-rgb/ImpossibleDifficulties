@@ -31,10 +31,19 @@ int getCustomDifficulty(int levelID) {
     return 0;
 }
 
-CCSprite* createScaledDifficultySprite(int diffType, float targetSize) {
+// isInfoLayer = true (страница уровня), false (список поиска)
+CCSprite* createScaledDifficultySprite(int diffType, bool isInfoLayer) {
     const char* spriteName = (diffType == 1)
         ? "physically_impossible.png"_spr
         : "theoretically_impossible.png"_spr;
+
+    // Раздельные размеры: Physically Impossible поменьше, Theoretically Impossible побольше
+    float targetSize = 0.f;
+    if (diffType == 1) {
+        targetSize = isInfoLayer ? 34.f : 24.f;
+    } else {
+        targetSize = isInfoLayer ? 48.f : 33.f;
+    }
 
     auto spr = CCSprite::create(spriteName);
     if (spr && spr->getContentSize().width > 0.f) {
@@ -44,18 +53,15 @@ CCSprite* createScaledDifficultySprite(int diffType, float targetSize) {
     return spr;
 }
 
-// Прячем картинку-надпись от мода More Difficulties (она является CCSprite, а не текстом!)
 void hideMoreDifficultiesNodes(CCNode* container, CCPoint diffPos) {
     if (!container) return;
     for (auto* child : CCArrayExt<CCNode*>(container->getChildren())) {
         std::string id = child->getID();
-        // Прячем любые ноды мода More Difficulties
         if (id.find("more_difficulties") != std::string::npos || id.find("more-difficulties") != std::string::npos) {
             child->setVisible(false);
             child->setScale(0.f);
             continue;
         }
-        // Прячем отдельный CCSprite подписи (CRUEL / CASUAL), который стоит чуть ниже лица сложности
         if (auto* spr = typeinfo_cast<CCSprite*>(child)) {
             if (spr->getID() != "custom-impossible-face" &&
                 std::abs(spr->getPositionX() - diffPos.x) < 12.f &&
@@ -88,15 +94,14 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
 
         CCPoint pos = m_difficultySprite->getPosition();
 
-        // Прячем стандартное лицо и всё внутри него
         m_difficultySprite->setVisible(false);
         m_difficultySprite->setScale(0.f);
         hideMoreDifficultiesNodes(this, pos);
 
-        // Ставим твоё лицо нормального размера (44.f)
-        if (auto customSpr = createScaledDifficultySprite(diffType, 44.f)) {
+        if (auto customSpr = createScaledDifficultySprite(diffType, true)) {
             customSpr->setID("custom-impossible-face");
-            customSpr->setPosition({pos.x, pos.y + 4.f});
+            // Поднимаем чуть выше (+7.f), чтобы монетки снизу точно не перекрывались
+            customSpr->setPosition({pos.x, pos.y + 7.f});
             this->addChild(customSpr, 50);
         }
     }
@@ -140,20 +145,17 @@ class $modify(ImpossibleLevelCell, LevelCell) {
             CCNode* parent = foundDiff->getParent();
             CCPoint pos = foundDiff->getPosition();
 
-            // Скрываем стандартное лицо и надпись CRUEL/CASUAL от More Difficulties
             foundDiff->setVisible(false);
             foundDiff->setScale(0.f);
             hideMoreDifficultiesNodes(parent, pos);
             hideMoreDifficultiesNodes(m_mainLayer, parent->convertToNodeSpace(foundDiff->convertToWorldSpace({0.f, 0.f})));
 
-            // Нормальный размер лица в списке (30.f)
-            if (auto customSpr = createScaledDifficultySprite(diffType, 30.f)) {
+            if (auto customSpr = createScaledDifficultySprite(diffType, false)) {
                 customSpr->setID("custom-impossible-face");
-                customSpr->setPosition({pos.x, pos.y + 6.f});
+                customSpr->setPosition({pos.x, pos.y + 7.f});
                 parent->addChild(customSpr, 50);
             }
 
-            // Твоя подпись в две строки на месте убранного CRUEL/CASUAL
             const char* cellText = (diffType == 1)
                 ? "Physically\nImpossible"
                 : "Theoretically\nImpossible";
@@ -170,3 +172,4 @@ class $modify(ImpossibleLevelCell, LevelCell) {
         }
     }
 };
+
