@@ -31,13 +31,11 @@ int getCustomDifficulty(int levelID) {
     return 0;
 }
 
-// isInfoLayer = true (страница уровня), false (список поиска)
 CCSprite* createScaledDifficultySprite(int diffType, bool isInfoLayer) {
     const char* spriteName = (diffType == 1)
         ? "physically_impossible.png"_spr
         : "theoretically_impossible.png"_spr;
 
-    // Раздельные размеры: Physically Impossible поменьше, Theoretically Impossible побольше
     float targetSize = 0.f;
     if (diffType == 1) {
         targetSize = isInfoLayer ? 34.f : 24.f;
@@ -53,23 +51,14 @@ CCSprite* createScaledDifficultySprite(int diffType, bool isInfoLayer) {
     return spr;
 }
 
-void hideMoreDifficultiesNodes(CCNode* container, CCPoint diffPos) {
+// Прячем ТОЛЬКО ноды мода More Difficulties, не трогая монетки!
+void hideMoreDifficultiesNodes(CCNode* container) {
     if (!container) return;
     for (auto* child : CCArrayExt<CCNode*>(container->getChildren())) {
         std::string id = child->getID();
         if (id.find("more_difficulties") != std::string::npos || id.find("more-difficulties") != std::string::npos) {
             child->setVisible(false);
             child->setScale(0.f);
-            continue;
-        }
-        if (auto* spr = typeinfo_cast<CCSprite*>(child)) {
-            if (spr->getID() != "custom-impossible-face" &&
-                std::abs(spr->getPositionX() - diffPos.x) < 12.f &&
-                spr->getPositionY() < diffPos.y - 8.f &&
-                spr->getPositionY() > diffPos.y - 35.f) {
-                spr->setVisible(false);
-                spr->setScale(0.f);
-            }
         }
     }
 }
@@ -96,11 +85,10 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
 
         m_difficultySprite->setVisible(false);
         m_difficultySprite->setScale(0.f);
-        hideMoreDifficultiesNodes(this, pos);
+        hideMoreDifficultiesNodes(this);
 
         if (auto customSpr = createScaledDifficultySprite(diffType, true)) {
             customSpr->setID("custom-impossible-face");
-            // Поднимаем чуть выше (+7.f), чтобы монетки снизу точно не перекрывались
             customSpr->setPosition({pos.x, pos.y + 7.f});
             this->addChild(customSpr, 50);
         }
@@ -147,8 +135,8 @@ class $modify(ImpossibleLevelCell, LevelCell) {
 
             foundDiff->setVisible(false);
             foundDiff->setScale(0.f);
-            hideMoreDifficultiesNodes(parent, pos);
-            hideMoreDifficultiesNodes(m_mainLayer, parent->convertToNodeSpace(foundDiff->convertToWorldSpace({0.f, 0.f})));
+            hideMoreDifficultiesNodes(parent);
+            hideMoreDifficultiesNodes(m_mainLayer);
 
             if (auto customSpr = createScaledDifficultySprite(diffType, false)) {
                 customSpr->setID("custom-impossible-face");
@@ -172,4 +160,3 @@ class $modify(ImpossibleLevelCell, LevelCell) {
         }
     }
 };
-
