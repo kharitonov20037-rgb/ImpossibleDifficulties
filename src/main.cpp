@@ -389,9 +389,9 @@ class $modify(ImpossibleSearchLayer, LevelSearchLayer) {
 
     void onSearchPhysically(CCObject*) {
         openCustomListSearch(g_physicallyIDs);
+    }
 
     void onSearchTheoretically(CCObject*) {
         openCustomListSearch(g_theoreticallyIDs);
     }
 };
-
