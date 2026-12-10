@@ -274,19 +274,6 @@ class $modify(ImpossibleMenuLayer, MenuLayer) {
         return true;
     }
 };
-
-class $modify(ImpossibleMenuLayer, MenuLayer) {
-    bool init() {
-        if (!MenuLayer::init()) return false;
-        if (!g_fetchedFromGithub) {
-            g_fetchedFromGithub = true;
-            std::string cached = Mod::get()->getSavedValue<std::string>("cached_levels_json", "");
-            if (!cached.empty()) loadListsFromJsonString(cached);
-            fetchLevelsFromGithub();
-        }
-        return true;
-    }
-};
 class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     struct Fields {
         CCSprite* customSpr = nullptr;
