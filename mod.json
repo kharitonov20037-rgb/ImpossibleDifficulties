@@ -1,0 +1,18 @@
+{
+	"geode": "6.0.0",
+	"gd": {
+		"android": "2.209",
+		"win": "2.209"
+	},
+	"version": "v1.0.0",
+	"id": "a3980gamer.impossible_difficulties",
+	"name": "Impossible Difficulties",
+	"developer": "A3980Gamer",
+	"description": "Adds Physically Impossible and Theoretically Impossible difficulty faces to levels.",
+	"resources": {
+		"sprites": [
+			"resources/physically_impossible.png",
+			"resources/theoretically_impossible.png"
+		]
+	}
+}
