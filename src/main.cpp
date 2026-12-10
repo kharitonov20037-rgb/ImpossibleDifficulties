@@ -154,21 +154,41 @@ void hideMoreDifficultiesNodes(CCNode* container) {
         }
     }
 }
-class ImpossibleRatePopup : public geode::Popup<> {
-protected:
+class ImpossibleRateHelper : public CCNode {
+public:
     int m_levelID = 0;
-    std::function<void()> m_onRatedCallback;
+    std::function<void()> m_callback;
+    FLAlertLayer* m_alert = nullptr;
 
-    bool setup() override {
-        this->setTitle("Rate Impossible Level");
+    static ImpossibleRateHelper* create(int levelID, std::function<void()> cb) {
+        auto ret = new ImpossibleRateHelper();
+        ret->m_levelID = levelID;
+        ret->m_callback = std::move(cb);
+        ret->autorelease();
+        return ret;
+    }
 
+    void showPopup() {
+        auto alert = FLAlertLayer::create(
+            nullptr,
+            "Rate Impossible Level",
+            "\n\n\n\n",
+            "Close",
+            nullptr,
+            280.f
+        );
+        m_alert = alert;
+        alert->addChild(this);
+
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
         auto menu = CCMenu::create();
-        menu->setPosition({m_size.width / 2.f, m_size.height / 2.f - 10.f});
-        m_mainLayer->addChild(menu);
+        menu->setPosition({winSize.width / 2.f, winSize.height / 2.f - 5.f});
+        alert->m_mainLayer->addChild(menu, 10);
 
+        // Кнопка 1: Physically Impossible
         auto physSpr = createScaledDifficultySprite(1, true);
         if (!physSpr) physSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
-        auto physBtn = CCMenuItemSpriteExtra::create(physSpr, this, menu_selector(ImpossibleRatePopup::onSelectPhys));
+        auto physBtn = CCMenuItemSpriteExtra::create(physSpr, this, menu_selector(ImpossibleRateHelper::onSelectPhys));
         physBtn->setPosition({-85.f, 15.f});
         menu->addChild(physBtn);
 
@@ -179,9 +199,10 @@ protected:
         physLbl->setPosition({-85.f, -20.f});
         menu->addChild(physLbl);
 
+        // Кнопка 2: Theoretically Impossible
         auto theoSpr = createScaledDifficultySprite(2, true);
         if (!theoSpr) theoSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
-        auto theoBtn = CCMenuItemSpriteExtra::create(theoSpr, this, menu_selector(ImpossibleRatePopup::onSelectTheo));
+        auto theoBtn = CCMenuItemSpriteExtra::create(theoSpr, this, menu_selector(ImpossibleRateHelper::onSelectTheo));
         theoBtn->setPosition({0.f, 15.f});
         menu->addChild(theoBtn);
 
@@ -192,8 +213,9 @@ protected:
         theoLbl->setPosition({0.f, -20.f});
         menu->addChild(theoLbl);
 
+        // Кнопка 3: Remove Rate
         auto unrateSpr = CCSprite::createWithSpriteFrameName("GJ_deleteIcon_001.png");
-        auto unrateBtn = CCMenuItemSpriteExtra::create(unrateSpr, this, menu_selector(ImpossibleRatePopup::onSelectNone));
+        auto unrateBtn = CCMenuItemSpriteExtra::create(unrateSpr, this, menu_selector(ImpossibleRateHelper::onSelectNone));
         unrateBtn->setPosition({85.f, 15.f});
         menu->addChild(unrateBtn);
 
@@ -203,7 +225,7 @@ protected:
         noneLbl->setPosition({85.f, -20.f});
         menu->addChild(noneLbl);
 
-        return true;
+        alert->show();
     }
 
     void applySelection(int choice) {
@@ -213,11 +235,11 @@ protected:
         if (choice == 2) g_theoreticallyIDs.insert(m_levelID);
 
         saveListsToLocalCache();
-        if (m_onRatedCallback) m_onRatedCallback();
+        if (m_callback) m_callback();
 
         std::string token = Mod::get()->getSettingValue<std::string>("github-token");
         if (token.empty()) {
-            FLAlertLayer::create("Локально сохранено", "Чтобы оценка сохранилась на GitHub и её увидели ВСЕ игроки, вставь свой GitHub Token в настройки мода в Geode.", "OK")->show();
+            FLAlertLayer::create("Локально сохранено", "Чтобы оценку увидели ВСЕ игроки, вставь GitHub Token в настройки мода в Geode.", "OK")->show();
         } else {
             std::string statusName = (choice == 1) ? "Physically Impossible" : (choice == 2 ? "Theoretically Impossible" : "Оценка снята");
             Notification::create(fmt::format("Отправляю на GitHub: {}...", statusName), NotificationIcon::Loading)->show();
@@ -229,24 +251,27 @@ protected:
                 }
             });
         }
-        this->onClose(nullptr);
+
+        if (m_alert) {
+            m_alert->keyBackClicked();
+        }
     }
 
     void onSelectPhys(CCObject*) { applySelection(1); }
     void onSelectTheo(CCObject*) { applySelection(2); }
     void onSelectNone(CCObject*) { applySelection(0); }
+};
 
-public:
-    static ImpossibleRatePopup* create(int levelID, std::function<void()> cb) {
-        auto ret = new ImpossibleRatePopup();
-        ret->m_levelID = levelID;
-        ret->m_onRatedCallback = std::move(cb);
-        if (ret->initAnchored(270.f, 150.f)) {
-            ret->autorelease();
-            return ret;
+class $modify(ImpossibleMenuLayer, MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        if (!g_fetchedFromGithub) {
+            g_fetchedFromGithub = true;
+            std::string cached = Mod::get()->getSavedValue<std::string>("cached_levels_json", "");
+            if (!cached.empty()) loadListsFromJsonString(cached);
+            fetchLevelsFromGithub();
         }
-        delete ret;
-        return nullptr;
+        return true;
     }
 };
 
@@ -293,17 +318,17 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
         return true;
     }
 
-    void onAdminRate(CCObject*) {
+        void onAdminRate(CCObject*) {
         if (!m_level) return;
         int id = m_level->m_levelID;
         if (id <= 0) {
             FLAlertLayer::create("Ошибка", "Этот уровень ещё не выложен на серверы GD (ID = 0).", "OK")->show();
             return;
         }
-        if (auto popup = ImpossibleRatePopup::create(id, [this]() {
+        if (auto helper = ImpossibleRateHelper::create(id, [this]() {
             this->applyCustomInfoDiff(0.f);
         })) {
-            popup->show();
+            helper->showPopup();
         }
     }
 
