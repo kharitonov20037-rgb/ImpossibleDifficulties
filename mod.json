@@ -4,15 +4,29 @@
 		"android": "2.2091",
 		"win": "2.2091"
 	},
-	"version": "v1.0.0",
+	"version": "v1.1.0",
 	"id": "a3980gamer.impossible_difficulties",
 	"name": "Impossible Difficulties",
 	"developer": "A3980Gamer",
-	"description": "Adds Physically Impossible and Theoretically Impossible difficulty faces to levels.",
+	"description": "Adds Physically Impossible and Theoretically Impossible difficulties with live sync and search.",
 	"resources": {
 		"files": [
 			"resources/physically_impossible.png",
 			"resources/theoretically_impossible.png"
 		]
+	},
+	"settings": {
+		"github-repo": {
+			"type": "string",
+			"name": "GitHub Repository",
+			"description": "Format: Username/RepoName",
+			"default": "kharitonov20037-rgb/ImpossibleDifficulties"
+		},
+		"github-token": {
+			"type": "string",
+			"name": "Admin GitHub Token",
+			"description": "Secret token to show the Rate button in-game (only for creator).",
+			"default": ""
+		}
 	}
 }
