@@ -11,7 +11,7 @@
 
 using namespace geode::prelude;
 
-// Глобальные списки ID (загружаются из кэша и обновляются с GitHub)
+// Глобальные списки ID
 static std::set<int> g_physicallyIDs = {70943049, 87813790, 95987804, 82909033, 34057654, 10474067};
 static std::set<int> g_theoreticallyIDs = {12169905, 76497771};
 static bool g_fetchedFromGithub = false;
@@ -50,15 +50,22 @@ void loadListsFromJsonString(const std::string& jsonStr) {
     }
 }
 
-// Скачивание актуального списка с GitHub для всех пользователей мода
-void fetchLevelsFromGithub() {
+std::string getTargetRepo() {
     std::string repo = Mod::get()->getSettingValue<std::string>("github-repo");
-    if (repo.empty() || repo.find("ТВОЙ_ЛОГИН") != std::string::npos) return;
+    if (repo.empty() || repo.find("ТВОЙ_ЛОГИН") != std::string::npos) {
+        return "kharitonov2003/ImpossibleDifficulties";
+    }
+    return repo;
+}
 
+// Скачивание актуального списка с GitHub (Geode v6 async/spawn API)
+void fetchLevelsFromGithub() {
+    std::string repo = getTargetRepo();
     std::string url = fmt::format("https://githubusercontent.com{}/main/levels.json", repo);
-    web::WebRequest().get(url).listen([](web::WebResponse* res) {
-        if (res && res->ok()) {
-            auto text = res->string().unwrapOr("");
+
+    web::WebRequest().get(url).spawn([](web::WebResponse res) {
+        if (res.ok()) {
+            auto text = res.string().unwrapOr("");
             if (!text.empty()) {
                 loadListsFromJsonString(text);
                 saveListsToLocalCache();
@@ -69,7 +76,7 @@ void fetchLevelsFromGithub() {
 
 // Отправка обновлённого списка на GitHub (работает только при наличии твоего токена)
 void pushLevelsToGithub(std::function<void(bool)> callback) {
-    std::string repo = Mod::get()->getSettingValue<std::string>("github-repo");
+    std::string repo = getTargetRepo();
     std::string token = Mod::get()->getSettingValue<std::string>("github-token");
     if (repo.empty() || token.empty()) {
         if (callback) callback(false);
@@ -83,19 +90,18 @@ void pushLevelsToGithub(std::function<void(bool)> callback) {
         .header("Authorization", fmt::format("Bearer {}", token))
         .header("User-Agent", "Geode-ImpossibleDifficulties")
         .get(apiUrl)
-        .listen([apiUrl, token, callback](web::WebResponse* res) {
-            if (!res || !res->ok()) {
+        .spawn([apiUrl, token, callback](web::WebResponse res) {
+            if (!res.ok()) {
                 if (callback) callback(false);
                 return;
             }
-            auto parsed = res->json();
+            auto parsed = res.json();
             if (!parsed.isOk() || !parsed.unwrap().contains("sha")) {
                 if (callback) callback(false);
                 return;
             }
             std::string sha = parsed.unwrap()["sha"].asString().unwrapOr("");
 
-            // Формируем красивый JSON
             matjson::Value root = matjson::Value::object();
             std::vector<matjson::Value> physArr, theoArr;
             for (int id : g_physicallyIDs) physArr.push_back(id);
@@ -117,8 +123,8 @@ void pushLevelsToGithub(std::function<void(bool)> callback) {
                 .header("User-Agent", "Geode-ImpossibleDifficulties")
                 .bodyJSON(body)
                 .put(apiUrl)
-                .listen([callback](web::WebResponse* putRes) {
-                    if (callback) callback(putRes && putRes->ok());
+                .spawn([callback](web::WebResponse putRes) {
+                    if (callback) callback(putRes.ok());
                 });
         });
 }
@@ -178,7 +184,6 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
 
-        // Показываем кнопку оценки ТОЛЬКО если в настройках мода введён твой секретный токен
         std::string token = Mod::get()->getSettingValue<std::string>("github-token");
         if (!token.empty()) {
             auto winSize = CCDirector::sharedDirector()->getWinSize();
@@ -209,7 +214,7 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
         }
 
         int current = getCustomDifficulty(id);
-        int next = (current + 1) % 3; // 0 -> 1 (Physically) -> 2 (Theoretically) -> 0 (Снять)
+        int next = (current + 1) % 3;
 
         g_physicallyIDs.erase(id);
         g_theoreticallyIDs.erase(id);
@@ -256,9 +261,9 @@ class $modify(ImpossibleLevelInfoLayer, LevelInfoLayer) {
         hideMoreDifficultiesNodes(this);
 
         if (auto customSpr = createScaledDifficultySprite(diffType, true)) {
-customSpr->setID("custom-impossible-face");
-customSpr->setPosition({pos.x, pos.y + 11.f});
-this->addChild(customSpr, 50);
+            customSpr->setID("custom-impossible-face");
+            customSpr->setPosition({pos.x, pos.y + 11.f});
+            this->addChild(customSpr, 50);
 m_fields->customSpr = customSpr;
 }
 const char* infoText = (diffType == 1)
@@ -331,7 +336,7 @@ parent->addChild(label, 51);
 }
 }
 };
-// Вкладка Search: две кнопки для мгновенного поиска Physically и Theoretically Impossible уровней
+// Вкладка Search: две кнопки для поиска Physically и Theoretically Impossible уровней
 class $modify(ImpossibleSearchLayer, LevelSearchLayer) {
 bool init(int type) {
 if (!LevelSearchLayer::init(type)) return false;
@@ -339,7 +344,6 @@ auto winSize = CCDirector::sharedDirector()->getWinSize();
 auto searchMenu = CCMenu::create();
 searchMenu->setPosition({0.f, 0.f});
 this->addChild(searchMenu, 50);
-// Кнопка 1: Physically Impossible
 auto physSpr = createScaledDifficultySprite(1, false);
 if (!physSpr) physSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
 auto physBtn = CCMenuItemSpriteExtra::create(
@@ -349,7 +353,6 @@ menu_selector(ImpossibleSearchLayer::onSearchPhysically)
 );
 physBtn->setPosition({35.f, winSize.height - 65.f});
 searchMenu->addChild(physBtn);
-// Кнопка 2: Theoretically Impossible
 auto theoSpr = createScaledDifficultySprite(2, false);
 if (!theoSpr) theoSpr = CCSprite::createWithSpriteFrameName("GJ_starBtn_001.png");
 auto theoBtn = CCMenuItemSpriteExtra::create(
@@ -366,7 +369,6 @@ if (idSet.empty()) {
 FLAlertLayer::create("Пусто", "В этом списке пока нет уровней.", "OK")->show();
 return;
 }
-// Формируем запрос списка ID через запятую (тип поиска 26 в GD = список ID!)
 std::string idListStr;
 for (int id : idSet) {
 if (!idListStr.empty()) idListStr += ",";
